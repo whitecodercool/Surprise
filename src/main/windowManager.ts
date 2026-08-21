@@ -15,7 +15,7 @@ export class WindowManager {
 
   getContentBounds(): { x: number; y: number; width: number; height: number } {
     const bounds = this.window.getContentBounds()
-    const toolbarHeight = 88
+    const toolbarHeight = 96
 
     return {
       x: this.sidebarWidth,

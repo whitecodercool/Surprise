@@ -11,7 +11,13 @@ export function useKeyboardShortcuts(): void {
     goBack,
     goForward,
     reload,
-    restoreClosedTab
+    hardReload,
+    restoreClosedTab,
+    setSplitView,
+    setZoom,
+    printPage,
+    stop,
+    savePage
   } = useBrowser()
 
   useEffect(() => {
@@ -74,9 +80,7 @@ export function useKeyboardShortcuts(): void {
       // Ctrl+L — Focus address bar
       if (ctrl && !shift && e.key === 'l') {
         e.preventDefault()
-        const addressInput = document.querySelector(
-          'input[placeholder="Search or enter URL…"]'
-        ) as HTMLInputElement
+        const addressInput = document.querySelector('.address-input') as HTMLInputElement
         if (addressInput) {
           addressInput.focus()
           addressInput.select()
@@ -94,23 +98,15 @@ export function useKeyboardShortcuts(): void {
       // Ctrl+Shift+S — Split view
       if (ctrl && shift && e.key === 'S') {
         e.preventDefault()
-        const mode = state.splitViewMode === 'none' ? 'vertical' : 'none'
-        const secondaryTab = state.tabs.find((t) => t.id !== state.activeTabId)
-        dispatch({
-          type: 'SET_SPLIT_VIEW',
-          payload: { mode, tabId: secondaryTab?.id || null }
-        })
+        setSplitView(state.splitViewMode === 'none' ? 'vertical' : 'none')
         return
       }
 
       // Ctrl+F — Tab search (when sidebar focused)
       if (ctrl && !shift && e.key === 'f') {
-        // Only intercept if no input is focused
-        if (document.activeElement?.tagName !== 'INPUT') {
-          e.preventDefault()
-          dispatch({ type: 'TOGGLE_TAB_SEARCH' })
-          return
-        }
+        e.preventDefault()
+        dispatch({ type: 'SET_FIND_OPEN', payload: true })
+        return
       }
 
       // Alt+Left — Back
@@ -128,9 +124,50 @@ export function useKeyboardShortcuts(): void {
       }
 
       // F5 or Ctrl+R — Reload
-      if (e.key === 'F5' || (ctrl && !shift && e.key === 'r')) {
+      if (ctrl && shift && e.key.toLowerCase() === 'r') {
+        e.preventDefault()
+        hardReload()
+        return
+      }
+      if (e.key === 'F5' || (ctrl && !shift && e.key.toLowerCase() === 'r')) {
         e.preventDefault()
         reload()
+        return
+      }
+
+      if (ctrl && !shift && (e.key === '+' || e.key === '=')) {
+        e.preventDefault()
+        setZoom(state.zoomPercent + 10)
+        return
+      }
+      if (ctrl && !shift && e.key === '-') {
+        e.preventDefault()
+        setZoom(state.zoomPercent - 10)
+        return
+      }
+      if (ctrl && !shift && e.key === '0') {
+        e.preventDefault()
+        setZoom(100)
+        return
+      }
+      if (ctrl && !shift && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        printPage()
+        return
+      }
+      if (ctrl && !shift && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        savePage()
+        return
+      }
+      if (ctrl && !shift && e.key === ',') {
+        e.preventDefault()
+        dispatch({ type: 'SET_SETTINGS_OPEN', payload: true })
+        return
+      }
+      if (e.key === 'Escape' && state.tabs.find((tab) => tab.id === state.activeTabId)?.isLoading) {
+        e.preventDefault()
+        stop()
         return
       }
 
@@ -156,6 +193,12 @@ export function useKeyboardShortcuts(): void {
     goBack,
     goForward,
     reload,
-    restoreClosedTab
+    hardReload,
+    restoreClosedTab,
+    setSplitView,
+    setZoom,
+    printPage,
+    stop,
+    savePage
   ])
 }

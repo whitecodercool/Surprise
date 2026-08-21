@@ -3,6 +3,7 @@ import { useBrowser } from '../../context/BrowserContext'
 import WorkspaceIcon from './WorkspaceIcon'
 import SidebarSection from './SidebarSection'
 import SidebarTab from './SidebarTab'
+import { motion, useReducedMotion } from 'framer-motion'
 
 // Dark Room icon — hexagon with ghost silhouette
 function DarkRoomIcon() {
@@ -49,6 +50,7 @@ export default function Sidebar() {
     darkRoomOpen
   } = state
   const searchRef = useRef<HTMLInputElement>(null)
+  const reduceMotion = useReducedMotion()
   const [, setDragIdx] = useState<number | null>(null)
 
   // Split tabs into pinned and unpinned
@@ -95,8 +97,11 @@ export default function Sidebar() {
   /* ── Collapsed sidebar ── */
   if (sidebarCollapsed) {
     return (
-      <div
-        className="flex flex-col items-center gap-1 sidebar-glass animate-fade-in"
+      <motion.aside
+        className="flex flex-col items-center gap-1 sidebar-glass"
+        initial={reduceMotion ? false : { width: 248, opacity: 0.8 }}
+        animate={{ width: 52, opacity: 1 }}
+        transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
         style={{
           width: 52,
           height: '100%',
@@ -170,14 +175,17 @@ export default function Sidebar() {
             <path d="M7 3v8M3 7h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
         </button>
-      </div>
+      </motion.aside>
     )
   }
 
   /* ── Expanded sidebar ── */
   return (
-    <div
-      className="flex flex-col sidebar-glass animate-slide-left"
+    <motion.aside
+      className="flex flex-col sidebar-glass"
+      initial={reduceMotion ? false : { width: 52, opacity: 0.85 }}
+      animate={{ width: 248, opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
       style={{
         width: 248,
         height: '100%',
@@ -673,6 +681,6 @@ export default function Sidebar() {
           <span className="ml-auto kbd">⌘,</span>
         </button>
       </div>
-    </div>
+    </motion.aside>
   )
 }

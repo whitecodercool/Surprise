@@ -6,25 +6,25 @@ export default function WorkspaceIcon({ collapsed = false }: { collapsed?: boole
           width: collapsed ? 32 : 30,
           height: collapsed ? 32 : 30,
           borderRadius: 9,
-          background: 'linear-gradient(145deg, #1a1a1e 0%, #0a0a0c 100%)',
-          border: '1px solid rgba(230,57,70,0.15)',
+          background: 'linear-gradient(145deg, #171c31 0%, #0b0e19 100%)',
+          border: '1px solid color-mix(in srgb, var(--color-accent) 28%, transparent)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
           boxShadow:
-            '0 2px 6px rgba(0,0,0,0.25), 0 0 12px rgba(230,57,70,0.08), inset 0 1px 0 rgba(255,255,255,0.04)'
+            '0 2px 8px rgba(0,0,0,0.3), 0 0 16px color-mix(in srgb, var(--color-accent) 16%, transparent), inset 0 1px 0 rgba(255,255,255,0.06)'
         }}
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
           <path
             d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"
-            stroke="#e63946"
+            stroke="var(--color-accent)"
             strokeWidth="2.2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-          <circle cx="12" cy="12" r="3.2" fill="#e63946" />
+          <circle cx="12" cy="12" r="3.2" fill="var(--color-accent)" />
         </svg>
       </div>
       {!collapsed && (

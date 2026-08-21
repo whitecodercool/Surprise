@@ -122,7 +122,7 @@ async function rawDoHResolve(domain: string, timeout = 4000): Promise<string | n
             },
             rejectUnauthorized: false,
             // Connect by IP — no DNS lookup needed
-            servername: server.host
+            servername: net.isIP(server.host) ? undefined : server.host
           },
           (res) => {
             let body = ''
@@ -357,7 +357,7 @@ export class GhostHandshake {
         const tlsSocket = tls.connect(
           {
             socket: wrapper as any,
-            servername: suppressSNI ? undefined : sni,
+            servername: suppressSNI || net.isIP(sni) ? undefined : sni,
             rejectUnauthorized: false,
             ALPNProtocols: ['http/1.1']
           },

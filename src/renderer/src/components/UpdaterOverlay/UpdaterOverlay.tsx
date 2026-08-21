@@ -29,6 +29,11 @@ export default function UpdaterOverlay() {
     })
   }, [])
 
+  useEffect(() => {
+    window.api?.setOverlayActive?.(Boolean(updateInfo))
+    return () => window.api?.setOverlayActive?.(false)
+  }, [updateInfo])
+
   if (!updateInfo) return null
 
   return (
@@ -68,8 +73,12 @@ export default function UpdaterOverlay() {
         >
           CRITICAL UPDATE REQUIRED
         </h2>
-        <p className="mb-6" style={{ fontSize: 13, color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
-          A mandatory security patch is available (v{updateInfo.version}). Updates are compulsory to maintain access to Ghost Browser.
+        <p
+          className="mb-6"
+          style={{ fontSize: 13, color: 'var(--color-text-muted)', lineHeight: 1.5 }}
+        >
+          A mandatory security patch is available (v{updateInfo.version}). Updates are compulsory to
+          maintain access to Ghost Browser.
         </p>
 
         {/* Release Notes Box */}
@@ -93,9 +102,15 @@ export default function UpdaterOverlay() {
             UPDATE FEATURES:
           </div>
           <div
-            style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.4 }}
-            dangerouslySetInnerHTML={{ __html: updateInfo.notes }}
-          />
+            style={{
+              fontSize: 11,
+              color: 'var(--color-text-muted)',
+              lineHeight: 1.4,
+              whiteSpace: 'pre-wrap'
+            }}
+          >
+            {updateInfo.notes}
+          </div>
         </div>
 
         {/* Progress bar */}

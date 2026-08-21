@@ -6,7 +6,15 @@ import {
   useCallback,
   type ReactNode
 } from 'react'
-import type { BrowserState, BrowserAction, Tab, ClosedTab, SettingsTab, Shortcut } from '../types'
+import type {
+  BrowserState,
+  BrowserAction,
+  Tab,
+  ClosedTab,
+  SettingsTab,
+  Shortcut,
+  HistoryEntry
+} from '../types'
 
 const MAX_RECENTLY_CLOSED = 10
 
@@ -55,6 +63,16 @@ const getInitialTheme = (): 'system' | 'light' | 'dark' => {
   return 'system'
 }
 
+const getInitialHistory = (): HistoryEntry[] => {
+  if (typeof window === 'undefined') return []
+  try {
+    const value = localStorage.getItem('ghost-history')
+    return value ? (JSON.parse(value) as HistoryEntry[]).slice(0, 500) : []
+  } catch {
+    return []
+  }
+}
+
 const initialState: BrowserState = {
   tabs: [],
   activeTabId: null,
@@ -74,7 +92,7 @@ const initialState: BrowserState = {
   ghoststackStatus: null,
   uiSettings: {
     theme: getInitialTheme(),
-    accentColor: '#e63946',
+    accentColor: '#7c6cff',
     compactMode: false,
     transparency: 80
   },
@@ -82,7 +100,13 @@ const initialState: BrowserState = {
     memoryUsageMB: 0,
     startupTimeMs: 0
   },
-  shortcuts: getInitialShortcuts()
+  shortcuts: getInitialShortcuts(),
+  findOpen: false,
+  findQuery: '',
+  findMatches: 0,
+  findActiveMatch: 0,
+  zoomPercent: 100,
+  history: getInitialHistory()
 }
 
 function browserReducer(state: BrowserState, action: BrowserAction): BrowserState {
@@ -172,6 +196,8 @@ function browserReducer(state: BrowserState, action: BrowserAction): BrowserStat
       return { ...state, splitViewMode: action.payload.mode, splitViewTabId: action.payload.tabId }
     case 'TOGGLE_COMMAND_PALETTE':
       return { ...state, commandPaletteOpen: !state.commandPaletteOpen }
+    case 'SET_COMMAND_PALETTE':
+      return { ...state, commandPaletteOpen: action.payload }
     case 'SET_LOADING':
       return { ...state, isLoading: action.payload }
     case 'HIDE_SPLASH':
@@ -182,6 +208,8 @@ function browserReducer(state: BrowserState, action: BrowserAction): BrowserStat
       return { ...state, tabSearchOpen: !state.tabSearchOpen, tabSearchQuery: '' }
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen }
+    case 'SET_SETTINGS_OPEN':
+      return { ...state, settingsOpen: action.payload }
     case 'SET_SETTINGS_TAB':
       return { ...state, settingsTab: action.payload }
     case 'TOGGLE_DARK_ROOM':
@@ -222,6 +250,41 @@ function browserReducer(state: BrowserState, action: BrowserAction): BrowserStat
       } catch {}
       return { ...state, shortcuts: action.payload }
     }
+    case 'SET_FIND_OPEN':
+      return {
+        ...state,
+        findOpen: action.payload,
+        ...(action.payload ? {} : { findQuery: '', findMatches: 0, findActiveMatch: 0 })
+      }
+    case 'SET_FIND_QUERY':
+      return { ...state, findQuery: action.payload }
+    case 'SET_FIND_RESULT':
+      return {
+        ...state,
+        findMatches: action.payload.matches,
+        findActiveMatch: action.payload.activeMatch
+      }
+    case 'SET_ZOOM':
+      return { ...state, zoomPercent: action.payload }
+    case 'ADD_HISTORY': {
+      if (!action.payload.url || /^(ghost|about|data):/.test(action.payload.url)) return state
+      const previous = state.history[0]
+      if (
+        previous?.url === action.payload.url &&
+        action.payload.visitedAt - previous.visitedAt < 30000
+      )
+        return state
+      const history = [action.payload, ...state.history].slice(0, 500)
+      try {
+        localStorage.setItem('ghost-history', JSON.stringify(history))
+      } catch {}
+      return { ...state, history }
+    }
+    case 'CLEAR_HISTORY':
+      try {
+        localStorage.removeItem('ghost-history')
+      } catch {}
+      return { ...state, history: [] }
     default:
       return state
   }
@@ -237,11 +300,19 @@ interface BrowserContextType {
   goBack: () => void
   goForward: () => void
   reload: () => void
+  stop: () => void
+  hardReload: () => void
+  findInPage: (text: string, forward?: boolean, findNext?: boolean) => void
+  stopFindInPage: () => void
+  setZoom: (percent: number) => void
+  printPage: () => void
+  savePage: () => void
   pinTab: (id: string) => void
   unpinTab: (id: string) => void
   muteTab: (id: string) => void
   unmuteTab: (id: string) => void
   restoreClosedTab: (ct: ClosedTab) => void
+  setSplitView: (mode: 'none' | 'horizontal' | 'vertical', secondaryId?: string | null) => void
   updateUISettings: (settings: Partial<any>) => void
   openSettings: (tab?: SettingsTab) => void
   addShortcut: (shortcut: Shortcut) => void
@@ -304,10 +375,25 @@ export function BrowserProvider({ children }: { children: ReactNode }) {
       })
     })
     api.onTabUpdated((id: string, updates: unknown) => {
-      dispatch({ type: 'UPDATE_TAB', payload: { id, updates: updates as Partial<Tab> } })
+      const tabUpdates = updates as Partial<Tab>
+      dispatch({ type: 'UPDATE_TAB', payload: { id, updates: tabUpdates } })
+      if (tabUpdates.url && !/^(ghost|about|data):/.test(tabUpdates.url)) {
+        dispatch({
+          type: 'ADD_HISTORY',
+          payload: {
+            url: tabUpdates.url,
+            title: tabUpdates.title || tabUpdates.url,
+            favicon: tabUpdates.favicon,
+            visitedAt: Date.now()
+          }
+        })
+      }
     })
     api.onTabClosed((id: string) => {
       dispatch({ type: 'CLOSE_TAB', payload: id })
+    })
+    api.onTabsState?.(({ tabs, activeTabId }) => {
+      dispatch({ type: 'SET_TABS', payload: { tabs, activeTabId } })
     })
 
     // GhostStack status
@@ -326,16 +412,15 @@ export function BrowserProvider({ children }: { children: ReactNode }) {
       const memoryUsageMB = Math.round(memory.private / 1024)
       dispatch({ type: 'SET_PERFORMANCE_METRICS', payload: { memoryUsageMB } })
     })
+    api.onFindResult?.((result) => dispatch({ type: 'SET_FIND_RESULT', payload: result }))
+    api.onFindOpen?.(() => dispatch({ type: 'SET_FIND_OPEN', payload: true }))
+    api.onZoomChanged?.((percent) => dispatch({ type: 'SET_ZOOM', payload: percent }))
   }, [])
 
-  const createNewTab = useCallback(
-    (url?: string) => {
-      window.api?.createTab(url || 'ghost://newtab')
-      // Sidebar removed — always 0
-      window.api?.updateSidebarWidth(0)
-    },
-    [state.sidebarCollapsed]
-  )
+  const createNewTab = useCallback((url?: string) => {
+    window.api?.createTab(url || 'ghost://newtab')
+    window.api?.updateSidebarWidth(0)
+  }, [])
   const closeTab = useCallback((id: string) => {
     window.api?.closeTab(id)
   }, [])
@@ -366,10 +451,43 @@ export function BrowserProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(() => {
     if (state.activeTabId) window.api?.reload(state.activeTabId)
   }, [state.activeTabId])
+  const stop = useCallback(() => {
+    if (state.activeTabId) window.api?.stop(state.activeTabId)
+  }, [state.activeTabId])
+  const hardReload = useCallback(() => {
+    if (state.activeTabId) window.api?.hardReload(state.activeTabId)
+  }, [state.activeTabId])
+  const findInPage = useCallback(
+    (text: string, forward = true, findNext = false) => {
+      if (state.activeTabId && text)
+        window.api?.findInPage(state.activeTabId, text, forward, findNext)
+    },
+    [state.activeTabId]
+  )
+  const stopFindInPage = useCallback(() => {
+    if (state.activeTabId) window.api?.stopFindInPage(state.activeTabId, 'clearSelection')
+    dispatch({ type: 'SET_FIND_OPEN', payload: false })
+  }, [state.activeTabId])
+  const setZoom = useCallback(
+    (percent: number) => {
+      const clamped = Math.max(25, Math.min(500, percent))
+      if (state.activeTabId) window.api?.setZoom(state.activeTabId, clamped)
+      dispatch({ type: 'SET_ZOOM', payload: clamped })
+    },
+    [state.activeTabId]
+  )
+  const printPage = useCallback(() => {
+    if (state.activeTabId) window.api?.printPage(state.activeTabId)
+  }, [state.activeTabId])
+  const savePage = useCallback(() => {
+    if (state.activeTabId) window.api?.savePage(state.activeTabId)
+  }, [state.activeTabId])
   const pinTab = useCallback((id: string) => {
+    window.api?.pinTab(id)
     dispatch({ type: 'PIN_TAB', payload: id })
   }, [])
   const unpinTab = useCallback((id: string) => {
+    window.api?.unpinTab(id)
     dispatch({ type: 'UNPIN_TAB', payload: id })
   }, [])
   const muteTab = useCallback((id: string) => {
@@ -384,12 +502,23 @@ export function BrowserProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'RESTORE_TAB', payload: ct })
     window.api?.createTab(ct.url)
   }, [])
+  const setSplitView = useCallback(
+    (mode: 'none' | 'horizontal' | 'vertical', secondaryId?: string | null) => {
+      const resolvedSecondary =
+        secondaryId ?? state.tabs.find((tab) => tab.id !== state.activeTabId)?.id ?? null
+      dispatch({ type: 'SET_SPLIT_VIEW', payload: { mode, tabId: resolvedSecondary } })
+      if (state.activeTabId) {
+        window.api?.toggleSplitView(mode, state.activeTabId, resolvedSecondary)
+      }
+    },
+    [state.activeTabId, state.tabs]
+  )
   const updateUISettings = useCallback((settings: Partial<any>) => {
     dispatch({ type: 'SET_UI_SETTINGS', payload: settings })
   }, [])
   const openSettings = useCallback((tab?: SettingsTab) => {
     if (tab) dispatch({ type: 'SET_SETTINGS_TAB', payload: tab })
-    dispatch({ type: 'TOGGLE_SETTINGS' })
+    dispatch({ type: 'SET_SETTINGS_OPEN', payload: true })
   }, [])
   const addShortcut = useCallback(
     (shortcut: Shortcut) => {
@@ -416,11 +545,19 @@ export function BrowserProvider({ children }: { children: ReactNode }) {
         goBack,
         goForward,
         reload,
+        stop,
+        hardReload,
+        findInPage,
+        stopFindInPage,
+        setZoom,
+        printPage,
+        savePage,
         pinTab,
         unpinTab,
         muteTab,
         unmuteTab,
         restoreClosedTab,
+        setSplitView,
         updateUISettings,
         openSettings,
         addShortcut,

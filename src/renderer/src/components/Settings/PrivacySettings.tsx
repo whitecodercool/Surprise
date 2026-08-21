@@ -2,10 +2,12 @@
 import { useState, useEffect } from 'react'
 import StatusCard from '../GhostStack/StatusCard'
 import ToggleRow from '../GhostStack/ToggleRow'
+import { useBrowser } from '../../context/BrowserContext'
 
 const LEVELS = ['standard', 'strict', 'maximum', 'custom'] as const
 
 export default function PrivacySettings() {
+  const { dispatch } = useBrowser()
   const [settings, setSettings] = useState<any>(null)
   const [testResult, setTestResult] = useState<any>(null)
 
@@ -29,37 +31,33 @@ export default function PrivacySettings() {
   }
   const clearAll = () => {
     window.api?.ghoststackClearAllData?.()
+    dispatch({ type: 'CLEAR_HISTORY' })
   }
 
   if (!settings)
     return (
-      <div className="p-4" style={{ color: '#888' }}>
+      <div className="settings-loading" style={{ color: '#888' }}>
         Loading...
       </div>
     )
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 4 }}>Privacy</h2>
+    <div className="settings-section">
+      <div className="settings-section-intro">
+        <div>
+          <h2>Privacy profile</h2>
+          <p>
+            Balance compatibility against fingerprint resistance with a preset or custom controls.
+          </p>
+        </div>
+      </div>
 
-      <div className="flex gap-2">
+      <div className="settings-segmented">
         {LEVELS.map((l) => (
           <button
             key={l}
             onClick={() => setLevel(l)}
-            style={{
-              flex: 1,
-              padding: '8px 0',
-              borderRadius: 8,
-              border:
-                settings.level === l ? '1px solid var(--color-accent, #6366f1)' : '1px solid #333',
-              background: settings.level === l ? 'rgba(99,102,241,0.15)' : '#111',
-              color: settings.level === l ? '#818cf8' : '#888',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              textTransform: 'capitalize'
-            }}
+            className={settings.level === l ? 'active' : ''}
           >
             {l}
           </button>
@@ -180,20 +178,26 @@ export default function PrivacySettings() {
         <ToggleRow
           id="gs-3pcookies"
           label="Block third-party cookies"
+          description="Enforced by GhostStack"
           checked={true}
           onChange={() => {}}
+          disabled
         />
         <ToggleRow
           id="gs-partition"
           label="Storage partitioning"
+          description="Always active for isolated tabs"
           checked={true}
           onChange={() => {}}
+          disabled
         />
         <ToggleRow
           id="gs-autoclear"
           label="Auto-clear on close"
+          description="Managed by the current privacy profile"
           checked={true}
           onChange={() => {}}
+          disabled
         />
         <button
           onClick={clearAll}

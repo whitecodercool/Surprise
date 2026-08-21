@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 
 interface NavButtonProps {
   onClick: () => void
@@ -15,9 +16,20 @@ export default function NavButton({
   children,
   className = ''
 }: NavButtonProps) {
+  const reduceMotion = useReducedMotion()
+
   return (
-    <button onClick={onClick} disabled={disabled} title={title} className={`nav-btn ${className}`}>
+    <motion.button
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-label={title?.replace(/\s*\(.+\)$/, '')}
+      className={`nav-btn ${className}`}
+      whileHover={disabled || reduceMotion ? undefined : { y: -1, scale: 1.04 }}
+      whileTap={disabled || reduceMotion ? undefined : { scale: 0.9 }}
+      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+    >
       {children}
-    </button>
+    </motion.button>
   )
 }

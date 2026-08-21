@@ -174,6 +174,7 @@ LtMuviSCu9FjlPOvkCU4RYkCAwEAAQ==
       this.initialized = true
     } catch (err) {
       // GhostStack should never crash the app — leave initialized=false so caller can retry
+      console.error('[GhostStack] Initialization failed:', err)
       this.networkEnv = {
         networkType: 'unknown',
         firewallType: null,
@@ -748,34 +749,9 @@ LtMuviSCu9FjlPOvkCU4RYkCAwEAAQ==
         headersModified = true
       }
 
-      // b. Rigorously strip all CSP and Trusted Types headers (unless it's a captcha/challenge provider)
-      if (!details.responseHeaders) details.responseHeaders = {}
-
-      const isChallengeProvider =
-        details.url &&
-        (details.url.includes('challenges.cloudflare.com') ||
-          details.url.includes('hcaptcha.com') ||
-          details.url.includes('recaptcha.net'))
-
-      if (!isChallengeProvider) {
-        const headersToStrip = [
-          'content-security-policy',
-          'content-security-policy-report-only',
-          'require-trusted-types-for',
-          'x-frame-options',
-          'x-content-type-options',
-          'x-xss-protection',
-          'report-to',
-          'nel'
-        ]
-
-        for (const key of Object.keys(details.responseHeaders)) {
-          if (headersToStrip.includes(key.toLowerCase())) {
-            delete details.responseHeaders[key]
-            headersModified = true
-          }
-        }
-      }
+      // Preserve site CSP, Trusted Types, frame, and MIME-protection headers.
+      // GhostProtocol handles its isolated relay documents separately; weakening
+      // the native browsing path would turn an evasion feature into an XSS risk.
 
       if (headersModified) {
         callback({ responseHeaders: details.responseHeaders })

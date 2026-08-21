@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useBrowser } from '../../context/BrowserContext'
-import cyberEyeImg from '../../assets/cyber_eye.jpg'
+import { trapFocus } from '../../utils/focusTrap'
 
 // ── Pixel-art style minimal shortcut icons ──
 function PixelIcon({ name, color }: { name: string; color: string }) {
@@ -8,46 +8,115 @@ function PixelIcon({ name, color }: { name: string; color: string }) {
   const icons: Record<string, [number, number][]> = {
     google: [
       // "G" shape in pixel grid
-      [3,0],[4,0],[5,0],[6,0],
-      [2,1],[1,2],[1,3],[1,4],[1,5],
-      [2,6],[3,7],[4,7],[5,7],[6,7],
-      [7,6],[7,5],[7,4],
-      [5,4],[6,4],
+      [3, 0],
+      [4, 0],
+      [5, 0],
+      [6, 0],
+      [2, 1],
+      [1, 2],
+      [1, 3],
+      [1, 4],
+      [1, 5],
+      [2, 6],
+      [3, 7],
+      [4, 7],
+      [5, 7],
+      [6, 7],
+      [7, 6],
+      [7, 5],
+      [7, 4],
+      [5, 4],
+      [6, 4]
     ],
     youtube: [
       // Play triangle
-      [3,1],[3,2],[3,3],[3,4],[3,5],[3,6],
-      [4,2],[4,3],[4,4],[4,5],
-      [5,3],[5,4],
-      [6,3],[6,4],
-      [7,4],
+      [3, 1],
+      [3, 2],
+      [3, 3],
+      [3, 4],
+      [3, 5],
+      [3, 6],
+      [4, 2],
+      [4, 3],
+      [4, 4],
+      [4, 5],
+      [5, 3],
+      [5, 4],
+      [6, 3],
+      [6, 4],
+      [7, 4]
     ],
     github: [
       // Octocat face simplified
-      [3,0],[4,0],[5,0],[6,0],
-      [2,1],[7,1],
-      [1,2],[3,2],[5,2],[8,2],
-      [1,3],[8,3],
-      [2,4],[3,4],[4,4],[5,4],[6,4],[7,4],
-      [3,5],[6,5],
-      [2,6],[3,6],[6,6],[7,6],
+      [3, 0],
+      [4, 0],
+      [5, 0],
+      [6, 0],
+      [2, 1],
+      [7, 1],
+      [1, 2],
+      [3, 2],
+      [5, 2],
+      [8, 2],
+      [1, 3],
+      [8, 3],
+      [2, 4],
+      [3, 4],
+      [4, 4],
+      [5, 4],
+      [6, 4],
+      [7, 4],
+      [3, 5],
+      [6, 5],
+      [2, 6],
+      [3, 6],
+      [6, 6],
+      [7, 6]
     ],
     reddit: [
       // Snoo face
-      [3,0],[4,0],[5,0],[6,0],
-      [2,1],[7,1],
-      [2,2],[3,2],[5,2],[6,2],[7,2],
-      [2,3],[7,3],
-      [3,4],[4,4],[5,4],[6,4],
-      [2,5],[7,5],
-      [3,6],[4,6],[5,6],[6,6],
-      [4,-1],[5,-1], // antenna
+      [3, 0],
+      [4, 0],
+      [5, 0],
+      [6, 0],
+      [2, 1],
+      [7, 1],
+      [2, 2],
+      [3, 2],
+      [5, 2],
+      [6, 2],
+      [7, 2],
+      [2, 3],
+      [7, 3],
+      [3, 4],
+      [4, 4],
+      [5, 4],
+      [6, 4],
+      [2, 5],
+      [7, 5],
+      [3, 6],
+      [4, 6],
+      [5, 6],
+      [6, 6],
+      [4, -1],
+      [5, -1] // antenna
     ],
     x: [
       // X / cross
-      [1,1],[2,2],[3,3],[4,4],[5,5],[6,6],[7,7],
-      [7,1],[6,2],[5,3],[3,5],[2,6],[1,7],
-    ],
+      [1, 1],
+      [2, 2],
+      [3, 3],
+      [4, 4],
+      [5, 5],
+      [6, 6],
+      [7, 7],
+      [7, 1],
+      [6, 2],
+      [5, 3],
+      [3, 5],
+      [2, 6],
+      [1, 7]
+    ]
   }
 
   const pixels = icons[name.toLowerCase()]
@@ -64,15 +133,7 @@ function PixelIcon({ name, color }: { name: string; color: string }) {
   return (
     <svg width={p * 10} height={p * 9} viewBox={`0 0 ${p * 10} ${p * 9}`}>
       {pixels.map(([x, y], i) => (
-        <rect
-          key={i}
-          x={x * p}
-          y={(y + 1) * p}
-          width={p}
-          height={p}
-          fill={color}
-          rx={0.3}
-        />
+        <rect key={i} x={x * p} y={(y + 1) * p} width={p} height={p} fill={color} rx={0.3} />
       ))}
     </svg>
   )
@@ -155,7 +216,10 @@ export default function TabArea() {
   const [ghostId, setGhostId] = useState('')
 
   useEffect(() => {
-    window.api?.getGhostId().then((id) => setGhostId(id)).catch(console.error)
+    window.api
+      ?.getGhostId()
+      .then((id) => setGhostId(id))
+      .catch(console.error)
   }, [])
 
   useEffect(() => {
@@ -233,18 +297,12 @@ export default function TabArea() {
     activeTab.url === 'about:blank' ||
     activeTab.url === ''
 
-  const isLightTheme = state.uiSettings?.theme === 'light' ||
-    (state.uiSettings?.theme === 'system' && window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches)
-
   if (hasTabs && !isNewTab) {
     return <div className="flex-1" style={{ background: 'transparent' }} />
   }
 
   return (
-    <div
-      className="flex-1 flex items-center justify-center animate-fade-in relative"
-      style={{ background: 'var(--color-bg-primary)' }}
-    >
+    <div className="newtab-surface flex-1 flex items-center justify-center animate-fade-in relative">
       {/* Top Left Logo (GHOST PROJECTS) */}
       <div className="absolute top-6 left-8 flex items-center gap-2.5 select-none opacity-80 hover:opacity-100 transition-opacity duration-200">
         <GhostProjectsLogo />
@@ -274,30 +332,20 @@ export default function TabArea() {
           </span>
         </div>
       </div>
-      <div className="flex flex-col items-center gap-8" style={{ maxWidth: 560 }}>
-        {/* Ghost Eye Logo */}
-        <div
-          style={{
-            width: 440,
-            height: 275,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          {/* Cybernetic Eye Image */}
-          <img
-            src={cyberEyeImg}
-            alt="Ghost Cyber Eye"
-            style={{
-              width: '100%',
-              height: 'auto',
-              mixBlendMode: isLightTheme ? 'multiply' : 'screen', // Blends black/white background perfectly
-              filter: isLightTheme ? 'invert(1) hue-rotate(180deg) contrast(1.15) brightness(1.02)' : 'none',
-              userSelect: 'none',
-              opacity: isLightTheme ? 0.65 : 0.35 // Crisp visibility in light theme, subtle watermark in dark theme
-            }}
-          />
+      <div className="newtab-content flex flex-col items-center gap-8" style={{ maxWidth: 720 }}>
+        <div className="nexus-hero" aria-label="Ghost Nexus private workspace">
+          <div className="nexus-orbit" aria-hidden="true">
+            <span className="nexus-orbit-ring nexus-orbit-ring-a" />
+            <span className="nexus-orbit-ring nexus-orbit-ring-b" />
+            <span className="nexus-orbit-core">
+              <GhostProjectsLogo />
+            </span>
+          </div>
+          <div className="nexus-kicker">
+            <span className="nexus-status-dot" /> PRIVATE WORKSPACE ONLINE
+          </div>
+          <h1>Move through the web unseen.</h1>
+          <p>A focused, private command center built around your browsing flow.</p>
         </div>
 
         {/* Search Bar */}
@@ -379,7 +427,10 @@ export default function TabArea() {
               onClick={() => setShowAddModal(true)}
               style={{ borderColor: 'var(--color-accent-muted)' }}
             >
-              <span className="shortcut-icon" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span
+                className="shortcut-icon"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              >
                 <svg width="18" height="18" viewBox="0 0 18 18">
                   {/* Pixel-art plus */}
                   <rect x="8" y="2" width="2" height="14" fill="var(--color-accent)" rx="0.3" />
@@ -390,11 +441,22 @@ export default function TabArea() {
             </button>
 
             {state.shortcuts.map((link) => (
-              <div key={link.url} onClick={() => createNewTab(link.url)} className="shortcut-card">
+              <div key={link.url} className="shortcut-card-wrapper">
+                <button
+                  type="button"
+                  onClick={() => createNewTab(link.url)}
+                  className="shortcut-card"
+                  aria-label={`Open ${link.name}`}
+                >
+                  <span className="shortcut-icon">
+                    <PixelIcon name={link.icon} color={link.color} />
+                  </span>
+                  <span className="shortcut-label">{link.name}</span>
+                </button>
                 <button
                   type="button"
                   className="shortcut-remove-btn"
-                  title="Remove shortcut"
+                  aria-label={`Remove ${link.name} shortcut`}
                   onClick={(e) => {
                     e.stopPropagation()
                     removeShortcut(link.url)
@@ -402,10 +464,6 @@ export default function TabArea() {
                 >
                   ✕
                 </button>
-                <span className="shortcut-icon" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <PixelIcon name={link.icon} color={link.color} />
-                </span>
-                <span className="shortcut-label">{link.name}</span>
               </div>
             ))}
           </div>
@@ -458,19 +516,30 @@ export default function TabArea() {
 
       {/* Add Shortcut Modal */}
       {showAddModal && (
-        <div className="shortcut-modal-overlay" onClick={() => setShowAddModal(false)}>
+        <div
+          className="shortcut-modal-overlay"
+          onClick={() => setShowAddModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shortcut-modal-title"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setShowAddModal(false)
+            trapFocus(event)
+          }}
+        >
           <form
             className="shortcut-modal"
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddShortcutSubmit}
           >
-            <h3>Add Shortcut</h3>
+            <h3 id="shortcut-modal-title">Add Shortcut</h3>
             <div className="shortcut-modal-inputs">
               <input
                 type="text"
                 value={newShortcutName}
                 onChange={(e) => setNewShortcutName(e.target.value)}
                 placeholder="Name (e.g. Google)"
+                aria-label="Shortcut name"
                 spellCheck={false}
                 autoFocus
               />
@@ -479,6 +548,7 @@ export default function TabArea() {
                 value={newShortcutUrl}
                 onChange={(e) => setNewShortcutUrl(e.target.value)}
                 placeholder="URL (e.g. google.com)"
+                aria-label="Shortcut URL"
                 spellCheck={false}
                 required
               />
