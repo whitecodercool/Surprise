@@ -1,4 +1,4 @@
-import { BaseWindow, WebContentsView, Menu, clipboard } from 'electron'
+import { app, BaseWindow, WebContentsView, Menu, clipboard, dialog } from 'electron'
 import { WindowManager } from './windowManager'
 import type { GhostStackOrchestrator } from '../ghoststack/core/GhostStackOrchestrator'
 import { createWindow } from './index'
@@ -24,7 +24,8 @@ export class TabManager {
   private activeTabId: string | null = null
   private splitMode: 'none' | 'horizontal' | 'vertical' = 'none'
   private splitSecondaryId: string | null = null
-  private isOverlayActive: boolean = false
+  private overlayMode: 'none' | 'full' | 'darkroom' = 'none'
+  private recentlyClosed: Array<{ url: string; title: string }> = []
 
   constructor(
     private window: BaseWindow,
@@ -35,7 +36,7 @@ export class TabManager {
     this.startSuspensionMonitor()
   }
 
-  createTab(url: string): string {
+  createTab(url: string, activate = true): string {
     const id = `tab-${++tabIdCounter}`
     const normalizedUrl = this.normalizeUrl(url)
 
@@ -68,6 +69,66 @@ export class TabManager {
     this.tabs.set(id, managedTab)
     this.window.contentView.addChildView(view)
 
+    view.webContents.on('before-input-event', (event, input) => {
+      const command = input.control || input.meta
+      if (!command || input.type !== 'keyDown') return
+      const key = input.key.toLowerCase()
+      if (key === 't' && !input.shift) {
+        event.preventDefault()
+        this.createTab('ghost://newtab')
+      } else if (key === 'w' && !input.shift) {
+        event.preventDefault()
+        this.closeTab(id)
+      } else if (key === 'l' && !input.shift) {
+        event.preventDefault()
+        this.uiView.webContents.focus()
+        this.sendToUI('address:focus')
+      } else if (key === 't' && input.shift) {
+        event.preventDefault()
+        const closed = this.recentlyClosed.shift()
+        if (closed) this.createTab(closed.url)
+      } else if (key === 'tab') {
+        event.preventDefault()
+        const ids = Array.from(this.tabs.keys())
+        const index = ids.indexOf(this.activeTabId || '')
+        if (ids.length > 1 && index >= 0) {
+          const offset = input.shift ? -1 : 1
+          this.switchTab(ids[(index + offset + ids.length) % ids.length])
+        }
+      } else if (/^[1-9]$/.test(key) && !input.shift) {
+        event.preventDefault()
+        const ids = Array.from(this.tabs.keys())
+        const index = key === '9' ? ids.length - 1 : Number(key) - 1
+        if (ids[index]) this.switchTab(ids[index])
+      } else if (key === 'f' && !input.shift) {
+        event.preventDefault()
+        this.uiView.webContents.focus()
+        this.sendToUI('find:open')
+      } else if (key === 'r' && input.shift) {
+        event.preventDefault()
+        view.webContents.reloadIgnoringCache()
+      } else if (key === 'p' && !input.shift) {
+        event.preventDefault()
+        this.printPage(id)
+      } else if (key === 's' && !input.shift) {
+        event.preventDefault()
+        this.savePage(id)
+      } else if (key === ',' && !input.shift) {
+        event.preventDefault()
+        this.uiView.webContents.focus()
+        this.sendToUI('menu:action', 'settings')
+      } else if ((key === '+' || key === '=') && !input.shift) {
+        event.preventDefault()
+        this.changeZoom(id, 10)
+      } else if (key === '-' && !input.shift) {
+        event.preventDefault()
+        this.changeZoom(id, -10)
+      } else if (key === '0' && !input.shift) {
+        event.preventDefault()
+        this.setZoom(id, 100)
+      }
+    })
+
     // Listen for page events
     view.webContents.on('page-title-updated', (_event, title) => {
       managedTab.title = title
@@ -85,18 +146,44 @@ export class TabManager {
         url,
         canGoBack: view.webContents.navigationHistory.canGoBack(),
         canGoForward: view.webContents.navigationHistory.canGoForward(),
-        isSecure: url.startsWith('https://')
+        isSecure: url.startsWith('https://'),
+        loadError: null
       })
     })
 
-    view.webContents.on('console-message', (_event, _level, message, _line, _sourceId) => {
-      console.log(`[Renderer ${id}] ${message}`)
+    view.webContents.on('console-message', (_event, level, message) => {
+      if (!app.isPackaged && level >= 3) {
+        console.error(`[Renderer ${id}] ${message.slice(0, 500)}`)
+      }
     })
 
-    // Intercept popups and open them as new tabs
-    view.webContents.setWindowOpenHandler(({ url }) => {
-      this.createTab(url)
+    // Honor explicit tab requests while blocking scripted popup/new-window noise.
+    view.webContents.setWindowOpenHandler(({ url, disposition }) => {
+      if (disposition === 'foreground-tab' || disposition === 'background-tab') {
+        this.createTab(url, disposition === 'foreground-tab')
+      } else {
+        console.log(`[Tabs] Blocked popup request (${disposition}): ${url}`)
+      }
       return { action: 'deny' }
+    })
+
+    view.webContents.on('found-in-page', (_event, result) => {
+      if (id !== this.activeTabId) return
+      this.sendToUI('find:result', {
+        matches: result.matches,
+        activeMatch: result.activeMatchOrdinal
+      })
+    })
+
+    view.webContents.on('render-process-gone', (_event, details) => {
+      this.sendToUI('tab:updated', id, {
+        isLoading: false,
+        loadError: {
+          code: -1,
+          description: `Page process ended: ${details.reason}`,
+          url: managedTab.url
+        }
+      })
     })
 
     // Track the URL BEFORE redirect happens (will-navigate fires before will-redirect)
@@ -258,10 +345,12 @@ export class TabManager {
     })
 
     view.webContents.on('did-start-loading', () => {
-      this.sendToUI('tab:updated', id, { isLoading: true })
+      this.sendToUI('tab:updated', id, { isLoading: true, loadProgress: 8, loadError: null })
       this.positionTabs()
+    })
 
-      // Inject GhostStack Fingerprint Shield
+    view.webContents.on('dom-ready', () => {
+      this.sendToUI('tab:updated', id, { loadProgress: 72 })
       const spoofScript = this.ghostStack.getFingerprintShield().getSpoofScript()
       if (spoofScript) {
         view.webContents.executeJavaScript(spoofScript).catch((err) => {
@@ -270,15 +359,23 @@ export class TabManager {
       }
     })
 
+    view.webContents.on('did-finish-load', () => {
+      this.sendToUI('tab:updated', id, { loadProgress: 100 })
+    })
+
     view.webContents.on('did-stop-loading', () => {
-      this.sendToUI('tab:updated', id, { isLoading: false })
+      this.sendToUI('tab:updated', id, { isLoading: false, loadProgress: 100 })
     })
 
     view.webContents.on(
       'did-fail-load',
       async (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
         if (!isMainFrame) return
-        this.sendToUI('tab:updated', id, { isLoading: false })
+        this.sendToUI('tab:updated', id, {
+          isLoading: false,
+          loadProgress: 0,
+          loadError: { code: errorCode, description: errorDescription, url: validatedURL }
+        })
         if (errorCode === -3) return // ERR_ABORTED is normal for some redirects/navigations
 
         try {
@@ -328,6 +425,10 @@ export class TabManager {
 
       if (params.linkURL) {
         template.push({
+          label: 'Open link in background tab',
+          click: () => this.createTab(params.linkURL, false)
+        })
+        template.push({
           label: 'Open link in new tab',
           click: () => {
             this.createTab(params.linkURL)
@@ -345,13 +446,38 @@ export class TabManager {
             clipboard.writeText(params.linkURL)
           }
         })
+        template.push({ type: 'separator' })
       }
-
-      template.push({
-        label: 'Copy',
-        role: 'copy',
-        enabled: params.editFlags.canCopy
-      })
+      if (params.isEditable) {
+        template.push(
+          { label: 'Undo', role: 'undo', enabled: params.editFlags.canUndo },
+          { label: 'Redo', role: 'redo', enabled: params.editFlags.canRedo },
+          { type: 'separator' },
+          { label: 'Cut', role: 'cut', enabled: params.editFlags.canCut },
+          { label: 'Copy', role: 'copy', enabled: params.editFlags.canCopy },
+          { label: 'Paste', role: 'paste', enabled: params.editFlags.canPaste },
+          { label: 'Select All', role: 'selectAll', enabled: params.editFlags.canSelectAll }
+        )
+      } else {
+        template.push({ label: 'Copy', role: 'copy', enabled: params.editFlags.canCopy })
+      }
+      template.push(
+        { type: 'separator' },
+        {
+          label: 'Back',
+          click: () => this.goBack(id),
+          enabled: view.webContents.navigationHistory.canGoBack()
+        },
+        {
+          label: 'Forward',
+          click: () => this.goForward(id),
+          enabled: view.webContents.navigationHistory.canGoForward()
+        },
+        { label: 'Reload', click: () => this.reload(id) },
+        { type: 'separator' },
+        { label: 'Save page as…', click: () => this.savePage(id) },
+        { label: 'Print…', click: () => this.printPage(id) }
+      )
 
       const contextMenu = Menu.buildFromTemplate(template)
       contextMenu.popup({ window: this.window })
@@ -375,15 +501,38 @@ export class TabManager {
       isLoading: true,
       canGoBack: false,
       canGoForward: false,
-      isSecure: normalizedUrl.startsWith('https://')
+      isSecure: normalizedUrl.startsWith('https://'),
+      loadProgress: 8,
+      loadError: null,
+      isSuspended: false
     })
 
-    this.switchTab(id)
+    if (activate) this.switchTab(id)
+    else {
+      view.setVisible(false)
+      this.window.contentView.removeChildView(view)
+      this.sendToUI('tabs:state', this.getTabsState())
+    }
     return id
   }
 
   getTab(id: string): ManagedTab | undefined {
     return this.tabs.get(id)
+  }
+
+  reorderTabs(fromIndex: number, toIndex: number): void {
+    const entries = Array.from(this.tabs.entries())
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= entries.length ||
+      toIndex >= entries.length ||
+      fromIndex === toIndex
+    )
+      return
+    const [moved] = entries.splice(fromIndex, 1)
+    entries.splice(toIndex, 0, moved)
+    this.tabs = new Map(entries)
   }
 
   getTabsState(): { tabs: any[]; activeTabId: string | null } {
@@ -398,7 +547,10 @@ export class TabManager {
       isSecure: tab.url.startsWith('https://'),
       isPinned: tab.isPinned,
       isMuted: tab.view.webContents.isAudioMuted(),
-      lastAccessed: tab.lastAccessed
+      lastAccessed: tab.lastAccessed,
+      isSuspended: tab.isSuspended,
+      loadProgress: tab.view.webContents.isLoading() ? 8 : 100,
+      loadError: null
     }))
     return {
       tabs: serializedTabs,
@@ -431,6 +583,9 @@ export class TabManager {
     const tab = this.tabs.get(id)
     if (!tab) return
 
+    this.recentlyClosed.unshift({ url: tab.url, title: tab.title })
+    this.recentlyClosed = this.recentlyClosed.slice(0, 10)
+
     this.window.contentView.removeChildView(tab.view)
     tab.view.webContents.close()
     this.tabs.delete(id)
@@ -441,6 +596,7 @@ export class TabManager {
         this.switchTab(remaining[remaining.length - 1])
       } else {
         this.activeTabId = null
+        this.createTab('ghost://newtab')
       }
     }
 
@@ -490,6 +646,11 @@ export class TabManager {
     }
 
     this.positionTabs()
+    if (tab.url === 'ghost://newtab' || tab.url === 'about:blank') {
+      this.uiView.webContents.focus()
+    } else {
+      tab.view.webContents.focus()
+    }
   }
 
   navigateTo(id: string, url: string): void {
@@ -509,7 +670,9 @@ export class TabManager {
     // Notify UI immediately that the tab is navigating, which hides the new tab overlay
     this.sendToUI('tab:updated', id, {
       url: normalizedUrl,
-      isLoading: true
+      isLoading: true,
+      loadProgress: 8,
+      loadError: null
     })
 
     if (normalizedUrl === 'ghost://newtab') {
@@ -542,11 +705,80 @@ export class TabManager {
     }
   }
 
+  stop(id: string): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    tab.view.webContents.stop()
+  }
+
+  hardReload(id: string): void {
+    this.tabs.get(id)?.view.webContents.reloadIgnoringCache()
+  }
+
+  findInPage(id: string, text: string, forward = true, findNext = false): void {
+    const tab = this.tabs.get(id)
+    if (!tab || !text) return
+    tab.view.webContents.findInPage(text, { forward, findNext })
+  }
+
+  stopFindInPage(
+    id: string,
+    action: 'clearSelection' | 'keepSelection' | 'activateSelection' = 'clearSelection'
+  ): void {
+    this.tabs.get(id)?.view.webContents.stopFindInPage(action)
+  }
+
+  setZoom(id: string, percent: number): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    const clamped = Math.max(25, Math.min(500, Math.round(percent)))
+    tab.view.webContents.setZoomFactor(clamped / 100)
+    this.sendToUI('zoom:changed', clamped)
+  }
+
+  changeZoom(id: string, delta: number): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    this.setZoom(id, Math.round(tab.view.webContents.getZoomFactor() * 100) + delta)
+  }
+
+  printPage(id: string): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    tab.view.webContents.print({ printBackground: true }, () => {})
+  }
+
+  async savePage(id: string): Promise<void> {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    const safeTitle = (tab.title || 'page').replace(/[<>:"/\\|?*]+/g, '_')
+    const result = await dialog.showSaveDialog({
+      title: 'Save page',
+      defaultPath: `${safeTitle}.html`,
+      filters: [{ name: 'Web page, complete', extensions: ['html'] }]
+    })
+    if (!result.canceled && result.filePath) {
+      await tab.view.webContents.savePage(result.filePath, 'HTMLComplete')
+    }
+  }
+
   muteTab(id: string, mute: boolean): void {
     const tab = this.tabs.get(id)
     if (tab) {
       tab.view.webContents.setAudioMuted(mute)
     }
+  }
+
+  setPinned(id: string, pinned: boolean): void {
+    const tab = this.tabs.get(id)
+    if (!tab) return
+    tab.isPinned = pinned
+    const entries = Array.from(this.tabs.entries()).filter(([tabId]) => tabId !== id)
+    const firstUnpinned = entries.findIndex(([, item]) => !item.isPinned)
+    const index = pinned ? (firstUnpinned < 0 ? entries.length : firstUnpinned) : entries.length
+    entries.splice(index, 0, [id, tab])
+    this.tabs = new Map(entries)
+    this.sendToUI('tabs:state', this.getTabsState())
   }
 
   setSplitView(
@@ -564,15 +796,17 @@ export class TabManager {
 
   positionTabs(): void {
     const sidebarWidth = this.windowManager.getSidebarWidth()
-    const toolbarHeight = 88 // TopTabBar (40px) + Toolbar (48px)
+    const toolbarHeight = 96 // TopTabBar (44px) + Toolbar (52px)
     const bounds = this.window.getContentBounds()
 
     const contentX = sidebarWidth
     const contentY = toolbarHeight
-    const contentWidth = bounds.width - sidebarWidth
+    const darkRoomWidth =
+      this.overlayMode === 'darkroom' ? Math.min(620, Math.floor(bounds.width * 0.46)) : 0
+    const contentWidth = bounds.width - sidebarWidth - darkRoomWidth
     const contentHeight = bounds.height - toolbarHeight
 
-    if (this.isOverlayActive) {
+    if (this.overlayMode === 'full') {
       // Hide active tabs by moving them off-screen when a UI overlay is open
       this.tabs.forEach((tab) => {
         tab.view.setBounds({ x: -9999, y: -9999, width: 0, height: 0 })
@@ -687,9 +921,9 @@ export class TabManager {
     }
   }
 
-  setOverlayActive(active: boolean): void {
-    if (this.isOverlayActive === active) return
-    this.isOverlayActive = active
+  setOverlayActive(mode: 'none' | 'full' | 'darkroom'): void {
+    if (this.overlayMode === mode) return
+    this.overlayMode = mode
     this.positionTabs()
   }
 

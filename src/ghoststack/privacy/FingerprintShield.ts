@@ -84,40 +84,75 @@ const PRESETS: Record<PrivacyLevel, Omit<FingerprintSettings, 'level' | 'timezon
 export class FingerprintShield {
   private settings: FingerprintSettings
   private uaRotator: UserAgentRotator
+  private sessionSeed: number
 
   constructor() {
     this.uaRotator = new UserAgentRotator()
     this.settings = { level: 'strict', ...PRESETS.strict, timezoneOverride: null }
+    this.sessionSeed = Math.floor(Math.random() * 0x7fffffff)
   }
 
   /** @returns Injectable JavaScript for fingerprint spoofing */
   getSpoofScript(): string {
+    const settings = JSON.stringify(this.settings)
+    const seed = this.sessionSeed
     return `(function() {
       if (window.__ghostStackSpoofed) return true;
       window.__ghostStackSpoofed = true;
-      
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon = new Proxy(navigator.sendBeacon, {
-          apply: function(target, thisArg, argumentsList) {
-            let url = argumentsList[0];
-            const data = argumentsList[1];
-            if (typeof url === 'string' && url.startsWith('/')) {
-              url = 'https://' + location.host + url;
-            }
-            try {
-              return Reflect.apply(target, thisArg, [url, data]);
-            } catch (e) {
-              fetch(url, { method: 'POST', body: data, keepalive: true }).catch(() => {});
-              return true;
-            }
-          }
-        });
+      const cfg=${settings};
+      let hash=${seed};
+      for(const ch of location.hostname) hash=((hash<<5)-hash+ch.charCodeAt(0))|0;
+      const noise=(index)=>(((hash^(index*2654435761))>>>0)%3)-1;
+      const define=(object,key,getter)=>{try{Object.defineProperty(object,key,{get:getter,configurable:true});}catch{}};
+
+      if(cfg.hardwareSpoofing){
+        define(Navigator.prototype,'hardwareConcurrency',()=>4);
+        define(Navigator.prototype,'deviceMemory',()=>8);
       }
-      
-      // Ensure webdriver is strictly false to pass bot checks
-      try { Object.defineProperty(navigator, 'webdriver', { get: () => false }); } catch(e) {}
-      
-      return true; // MUST return a primitive to prevent Electron IPC serialization crashes!
+      if(cfg.batterySpoofing&&navigator.getBattery){
+        const battery=Object.freeze({charging:true,chargingTime:0,dischargingTime:Infinity,level:1,
+          addEventListener(){},removeEventListener(){},dispatchEvent(){return true;}});
+        define(Navigator.prototype,'getBattery',()=>()=>Promise.resolve(battery));
+      }
+      if(cfg.screenSpoofing){
+        const width=Math.max(1024,Math.round(screen.width/100)*100);
+        const height=Math.max(700,Math.round(screen.height/100)*100);
+        define(Screen.prototype,'width',()=>width); define(Screen.prototype,'availWidth',()=>width);
+        define(Screen.prototype,'height',()=>height); define(Screen.prototype,'availHeight',()=>height);
+        define(window,'devicePixelRatio',()=>1);
+      }
+      if(cfg.canvasSpoofing){
+        const originalGet=CanvasRenderingContext2D.prototype.getImageData;
+        const originalPut=CanvasRenderingContext2D.prototype.putImageData;
+        CanvasRenderingContext2D.prototype.getImageData=function(...args){
+          const image=originalGet.apply(this,args); if(image.data.length>3) image.data[0]=Math.max(0,Math.min(255,image.data[0]+noise(image.data.length))); return image;
+        };
+        const originalUrl=HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL=function(...args){
+          let context,originalPixel;
+          try{context=this.getContext('2d');if(context){originalPixel=originalGet.call(context,0,0,1,1);const changed=new ImageData(new Uint8ClampedArray(originalPixel.data),1,1);changed.data[0]=Math.max(0,Math.min(255,changed.data[0]+noise(this.width+this.height)));originalPut.call(context,changed,0,0);}}catch{}
+          const result=originalUrl.apply(this,args);
+          try{if(context&&originalPixel)originalPut.call(context,originalPixel,0,0);}catch{}
+          return result;
+        };
+      }
+      if(cfg.fontSpoofing){
+        const originalMeasure=CanvasRenderingContext2D.prototype.measureText;
+        CanvasRenderingContext2D.prototype.measureText=function(text){const metrics=originalMeasure.call(this,text);return new Proxy(metrics,{get(target,key){if(key==='width')return target.width+noise(String(text).length)*0.0001;const value=target[key];return typeof value==='function'?value.bind(target):value;}});};
+      }
+      if(cfg.webglSpoofing){
+        const patch=(prototype)=>{if(!prototype)return;const original=prototype.getParameter;prototype.getParameter=function(parameter){if(parameter===37445)return 'Ghost Graphics';if(parameter===37446)return 'Ghost Renderer';return original.call(this,parameter);};};
+        patch(window.WebGLRenderingContext&&WebGLRenderingContext.prototype);patch(window.WebGL2RenderingContext&&WebGL2RenderingContext.prototype);
+      }
+      if(cfg.audioSpoofing&&window.AnalyserNode){
+        const original=AnalyserNode.prototype.getFloatFrequencyData;
+        AnalyserNode.prototype.getFloatFrequencyData=function(array){original.call(this,array);for(let i=0;i<array.length;i+=64)array[i]+=noise(i)*0.00001;};
+      }
+      if(cfg.timezoneSpoofing&&window.Intl){
+        const original=Intl.DateTimeFormat.prototype.resolvedOptions;
+        Intl.DateTimeFormat.prototype.resolvedOptions=function(){return {...original.call(this),timeZone:cfg.timezoneOverride||'UTC'};};
+      }
+      return true;
     })();`
   }
 

@@ -130,9 +130,14 @@ function BrowserShell() {
   }, [state.uiSettings])
 
   useEffect(() => {
-    const isOverlayOpen = state.commandPaletteOpen || state.settingsOpen
-    window.api?.setOverlayActive?.(isOverlayOpen)
-  }, [state.commandPaletteOpen, state.settingsOpen])
+    const overlayMode =
+      state.commandPaletteOpen || state.settingsOpen
+        ? 'full'
+        : state.darkRoomOpen
+          ? 'darkroom'
+          : 'none'
+    window.api?.setOverlayActive?.(overlayMode)
+  }, [state.commandPaletteOpen, state.darkRoomOpen, state.settingsOpen])
 
   if (state.showSplash) {
     return <SplashScreen onFinished={handleSplashFinished} />

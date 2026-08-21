@@ -50,9 +50,14 @@ export default function BlockingSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 4 }}>Blocking</h2>
-      <div className="flex gap-3">
+    <div className="settings-section">
+      <div className="settings-section-intro">
+        <div>
+          <h2>Content shield</h2>
+          <p>Reduce tracking, intrusive content, and malicious network requests.</p>
+        </div>
+      </div>
+      <div className="settings-stats-grid">
         <StatsBadge label="Ads Blocked" value={stats.adsBlocked} color="#ef4444" />
         <StatsBadge label="Trackers" value={stats.trackersBlocked} color="#eab308" />
         <StatsBadge

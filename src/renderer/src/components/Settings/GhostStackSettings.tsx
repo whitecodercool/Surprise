@@ -28,9 +28,12 @@ export default function GhostStackSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-center gap-3 mb-2">
-        <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>GhostStack</h2>
+    <div className="settings-section">
+      <div className="settings-section-intro">
+        <div>
+          <h2>Network intelligence</h2>
+          <p>GhostStack automatically selects the safest available route for each connection.</p>
+        </div>
         <span
           style={{
             fontSize: 11,

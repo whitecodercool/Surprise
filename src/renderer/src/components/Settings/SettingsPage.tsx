@@ -1,103 +1,198 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBrowser } from '../../context/BrowserContext'
-import GhostStackSettings from './GhostStackSettings'
-import PrivacySettings from './PrivacySettings'
+import type { SettingsTab } from '../../types'
+import { trapFocus } from '../../utils/focusTrap'
 import BlockingSettings from './BlockingSettings'
 import DNSSettings from './DNSSettings'
+import GhostStackSettings from './GhostStackSettings'
+import PrivacySettings from './PrivacySettings'
 import SecuritySettings from './SecuritySettings'
+
+type SettingsDestination = {
+  id: SettingsTab
+  label: string
+  description: string
+  icon: string
+  keywords: string
+}
+
+const destinations: SettingsDestination[] = [
+  {
+    id: 'ghoststack',
+    label: 'GhostStack',
+    description: 'Network engines & routing',
+    icon: '⌁',
+    keywords: 'network bypass ipraw quic ech splitcast temporal diagnostics latency manual override'
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy',
+    description: 'Fingerprint & site data',
+    icon: '◉',
+    keywords:
+      'canvas webgl audio fonts screen user agent webrtc battery hardware timezone cookies storage clear'
+  },
+  {
+    id: 'blocking',
+    label: 'Blocking',
+    description: 'Ads, trackers & allowlist',
+    icon: '◇',
+    keywords:
+      'ads trackers widgets cookie consent miners malware analytics domain allowlist bandwidth'
+  },
+  {
+    id: 'dns',
+    label: 'Secure DNS',
+    description: 'Resolvers & leak testing',
+    icon: '⌘',
+    keywords: 'dns cloudflare google nextdns dnssec resolver provider cache leak temporal'
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    description: 'HTTPS, certificates & access',
+    icon: '△',
+    keywords:
+      'https ssl certificate transparency hsts camera microphone location notifications permissions'
+  }
+]
 
 export default function SettingsPage() {
   const { state, dispatch } = useBrowser()
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const close = useCallback(
+    (): void => dispatch({ type: 'SET_SETTINGS_OPEN', payload: false }),
+    [dispatch]
+  )
+
+  useEffect(() => {
+    if (!state.settingsOpen) return
+    const previouslyFocused = document.activeElement as HTMLElement | null
+    closeButtonRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        searchRef.current?.focus()
+        searchRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      previouslyFocused?.focus()
+    }
+  }, [close, state.settingsOpen])
+
+  const matches = useMemo(() => {
+    const value = query.trim().toLowerCase()
+    if (!value) return destinations
+    return destinations.filter((item) =>
+      `${item.label} ${item.description} ${item.keywords}`.toLowerCase().includes(value)
+    )
+  }, [query])
 
   if (!state.settingsOpen) return null
-
-  const tabs = [
-    { id: 'ghoststack', label: 'GhostStack' },
-    { id: 'privacy', label: 'Privacy' },
-    { id: 'blocking', label: 'Blocking' },
-    { id: 'dns', label: 'DNS' },
-    { id: 'security', label: 'Security' }
-  ]
-
-  const activeTab = state.settingsTab || 'ghoststack'
+  const active = destinations.find((item) => item.id === state.settingsTab) || destinations[0]
 
   return (
     <div
-      className="absolute inset-0 z-[200] flex items-center justify-center p-8 animate-fade-in"
-      style={{ background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)' }}
+      className="settings-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+      onKeyDown={trapFocus}
+      onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
-      <div
-        className="flex w-full max-w-4xl h-[85vh] rounded-2xl overflow-hidden"
-        style={{
-          background: '#060608',
-          border: '1px solid rgba(230,57,70,0.1)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.8), 0 0 40px rgba(230,57,70,0.05)'
-        }}
-      >
-        {/* Settings Sidebar */}
-        <div
-          className="w-64 flex flex-col"
-          style={{ background: '#0a0a0e', borderRight: '1px solid rgba(255,255,255,0.06)' }}
-        >
-          <div
-            className="p-5 flex items-center gap-3 border-b"
-            style={{ borderColor: 'rgba(255,255,255,0.06)' }}
-          >
-            <div
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 5,
-                background: 'var(--color-accent)',
-                boxShadow: '0 0 10px var(--color-accent)'
-              }}
-            />
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Settings</h2>
+      <div className="settings-dialog">
+        <aside className="settings-sidebar">
+          <div className="settings-brand">
+            <div className="settings-brand-mark">G</div>
+            <div>
+              <h2 id="settings-title">Ghost Settings</h2>
+              <span>CONTROL MATRIX</span>
+            </div>
           </div>
-
-          <div className="flex flex-col gap-1 p-3">
-            {tabs.map((t) => (
+          <label className="settings-search-wrap">
+            <span aria-hidden="true">⌕</span>
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Find a setting…"
+              aria-label="Search settings"
+            />
+            {query ? (
+              <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
+                ×
+              </button>
+            ) : (
+              <kbd>Ctrl F</kbd>
+            )}
+          </label>
+          <nav className="settings-tabs" role="tablist" aria-label="Settings sections">
+            {matches.map((item) => (
               <button
-                key={t.id}
-                onClick={() => dispatch({ type: 'SET_SETTINGS_TAB', payload: t.id as any })}
-                className="text-left px-4 py-3 rounded-xl transition-all"
-                style={{
-                  background: activeTab === t.id ? 'rgba(230,57,70,0.1)' : 'transparent',
-                  color: activeTab === t.id ? 'var(--color-accent)' : '#888',
-                  fontWeight: activeTab === t.id ? 600 : 500,
-                  fontSize: 14
+                key={item.id}
+                onClick={() => {
+                  dispatch({ type: 'SET_SETTINGS_TAB', payload: item.id })
+                  setQuery('')
                 }}
+                role="tab"
+                aria-selected={active.id === item.id}
+                className={active.id === item.id ? 'active' : ''}
               >
-                {t.label}
+                <span className="settings-tab-icon">{item.icon}</span>
+                <span className="settings-tab-copy">
+                  <strong>{item.label}</strong>
+                  <small>{item.description}</small>
+                </span>
+                <span className="settings-tab-arrow">›</span>
               </button>
             ))}
+            {!matches.length && (
+              <div className="settings-no-results">
+                <span>⌕</span>
+                <strong>No matching settings</strong>
+                <small>Try “DNS,” “WebRTC,” or “permissions”</small>
+              </div>
+            )}
+          </nav>
+          <div className="settings-sidebar-footer">
+            <span>
+              <i /> PROTECTION ACTIVE
+            </span>
+            <small>Ghost Browser 1.0.1</small>
           </div>
-        </div>
+        </aside>
 
-        {/* Settings Content */}
-        <div className="flex-1 flex flex-col h-full relative overflow-hidden">
-          <button
-            onClick={() => dispatch({ type: 'TOGGLE_SETTINGS' })}
-            className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors"
-            style={{ color: '#888' }}
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-              <path
-                d="M2 2l10 10M12 2L2 12"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-6 relative custom-scrollbar">
-            {activeTab === 'ghoststack' && <GhostStackSettings />}
-            {activeTab === 'privacy' && <PrivacySettings />}
-            {activeTab === 'blocking' && <BlockingSettings />}
-            {activeTab === 'dns' && <DNSSettings />}
-            {activeTab === 'security' && <SecuritySettings />}
+        <main className="settings-main">
+          <header className="settings-content-header">
+            <div className="settings-content-icon">{active.icon}</div>
+            <div>
+              <span>SETTINGS / {active.label.toUpperCase()}</span>
+              <h1>{active.label}</h1>
+              <p>{active.description}</p>
+            </div>
+            <button
+              ref={closeButtonRef}
+              onClick={close}
+              className="settings-close"
+              aria-label="Close settings"
+            >
+              ×
+            </button>
+          </header>
+          <div className="settings-content-scroll custom-scrollbar" role="tabpanel">
+            {active.id === 'ghoststack' && <GhostStackSettings />}
+            {active.id === 'privacy' && <PrivacySettings />}
+            {active.id === 'blocking' && <BlockingSettings />}
+            {active.id === 'dns' && <DNSSettings />}
+            {active.id === 'security' && <SecuritySettings />}
           </div>
-        </div>
+        </main>
       </div>
     </div>
   )

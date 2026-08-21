@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TaskLogEntry } from '../../../../shared/types/Diagnostics'
 import { motion, AnimatePresence } from 'framer-motion'
 
@@ -9,6 +9,15 @@ interface DiagnosticsModalProps {
 
 export function DiagnosticsModal({ log, onClose }: DiagnosticsModalProps) {
   const [activeTab, setActiveTab] = useState<'timeline' | 'curl' | 'tls' | 'payload'>('timeline')
+
+  useEffect(() => {
+    if (!log) return
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [log, onClose])
 
   if (!log || !log.failureDiagnostics) return null
 
@@ -22,6 +31,9 @@ export function DiagnosticsModal({ log, onClose }: DiagnosticsModalProps) {
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm"
         onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="diagnostics-title"
       >
         <motion.div
           initial={{ y: 20, opacity: 0, scale: 0.95 }}
@@ -33,7 +45,10 @@ export function DiagnosticsModal({ log, onClose }: DiagnosticsModalProps) {
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-[#222] bg-[#0a0a0f]">
             <div>
-              <h2 className="text-lg font-semibold text-red-500 flex items-center gap-2">
+              <h2
+                id="diagnostics-title"
+                className="text-lg font-semibold text-red-500 flex items-center gap-2"
+              >
                 <span className="material-symbols-outlined text-xl">gpp_bad</span>
                 Diagnostic Envelope
               </h2>
@@ -42,6 +57,7 @@ export function DiagnosticsModal({ log, onClose }: DiagnosticsModalProps) {
             <button
               onClick={onClose}
               className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-[#222] text-gray-400 transition-colors"
+              aria-label="Close diagnostics"
             >
               <span className="material-symbols-outlined text-xl">close</span>
             </button>

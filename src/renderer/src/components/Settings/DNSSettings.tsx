@@ -32,8 +32,13 @@ export default function DNSSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <h2 style={{ fontSize: 18, fontWeight: 700, color: '#fff', marginBottom: 4 }}>DNS</h2>
+    <div className="settings-section">
+      <div className="settings-section-intro">
+        <div>
+          <h2>Resolution control</h2>
+          <p>Resolve domains through encrypted providers and verify that queries stay private.</p>
+        </div>
+      </div>
       <StatusCard id="gs-dns-chain" title="Resolution Priority">
         {[
           '1. Session Cache',

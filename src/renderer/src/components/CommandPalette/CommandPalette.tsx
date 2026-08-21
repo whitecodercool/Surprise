@@ -1,343 +1,471 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useBrowser } from '../../context/BrowserContext'
+import { listRooms, type StoredRoom } from '../DarkRoom/DarkRoomStore'
 import type { CommandAction } from '../../types'
 
+type Scope = 'all' | 'tabs' | 'bookmarks' | 'actions'
+type CenterAction = CommandAction & { description?: string; keywords?: string[] }
+const scopes: Array<{ id: Scope; label: string }> = [
+  { id: 'all', label: 'Everything' },
+  { id: 'tabs', label: 'Tabs' },
+  { id: 'bookmarks', label: 'Bookmarks' },
+  { id: 'actions', label: 'Actions' }
+]
+
+function score(value: string, query: string): number {
+  const source = value.toLowerCase(),
+    target = query.toLowerCase().trim()
+  if (!target) return 1
+  const exact = source.indexOf(target)
+  if (exact >= 0) return 1000 - exact * 2
+  let cursor = 0,
+    total = 0,
+    previous = -2
+  for (const character of target) {
+    const index = source.indexOf(character, cursor)
+    if (index < 0) return 0
+    total += index === previous + 1 ? 18 : 5
+    previous = index
+    cursor = index + 1
+  }
+  return total
+}
+
+function host(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
 export default function CommandPalette() {
-  const {
-    state,
-    dispatch,
-    createNewTab,
-    closeTab,
-    switchTab,
-    navigateTo,
-    pinTab,
-    unpinTab,
-    muteTab,
-    unmuteTab,
-    restoreClosedTab
-  } = useBrowser()
+  const browser = useBrowser()
+  const { state, dispatch } = browser
   const [query, setQuery] = useState('')
-  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [scope, setScope] = useState<Scope>('all')
+  const [selected, setSelected] = useState(0)
+  const [rooms, setRooms] = useState<StoredRoom[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const active = state.tabs.find((tab) => tab.id === state.activeTabId)
+  const close = (): void => dispatch({ type: 'SET_COMMAND_PALETTE', payload: false })
 
   useEffect(() => {
-    inputRef.current?.focus()
-    setQuery('')
-    setSelectedIndex(0)
-  }, [state.commandPaletteOpen])
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20)
+    listRooms()
+      .then(setRooms)
+      .catch(() => setRooms([]))
+    return () => window.clearTimeout(timer)
+  }, [])
 
-  const activeTab = state.tabs.find((t) => t.id === state.activeTabId)
-
-  const actions = useMemo<CommandAction[]>(() => {
-    const base: CommandAction[] = [
-      {
-        id: 'new-tab',
-        label: 'New Tab',
-        shortcut: 'Ctrl+T',
-        category: 'Actions',
-        icon: '⊕',
-        action: () => createNewTab()
-      },
-      {
-        id: 'close-tab',
-        label: 'Close Current Tab',
-        shortcut: 'Ctrl+W',
-        category: 'Actions',
-        icon: '✕',
-        action: () => {
-          if (state.activeTabId) closeTab(state.activeTabId)
-        }
-      },
-      {
-        id: 'reopen-tab',
-        label: 'Reopen Closed Tab',
-        shortcut: 'Ctrl+⇧+T',
-        category: 'Actions',
-        icon: '↩',
-        action: () => {
-          if (state.recentlyClosed.length > 0) restoreClosedTab(state.recentlyClosed[0])
-        }
-      },
-      {
-        id: 'toggle-sidebar',
-        label: 'Toggle Sidebar',
-        shortcut: 'Ctrl+B',
-        category: 'Actions',
-        icon: '☰',
-        action: () => dispatch({ type: 'TOGGLE_SIDEBAR' })
-      },
-      {
-        id: 'split-view',
-        label: 'Toggle Split View',
-        shortcut: 'Ctrl+⇧+S',
-        category: 'Actions',
-        icon: '⊞',
-        action: () => {
-          const mode = state.splitViewMode === 'none' ? 'vertical' : 'none'
-          const sec = state.tabs.find((t) => t.id !== state.activeTabId)
-          dispatch({ type: 'SET_SPLIT_VIEW', payload: { mode, tabId: sec?.id || null } })
-        }
-      }
+  const actions = useMemo<CenterAction[]>(() => {
+    const item = (
+      id: string,
+      label: string,
+      description: string,
+      category: string,
+      icon: string,
+      action: () => void,
+      shortcut?: string,
+      keywords: string[] = []
+    ): CenterAction => ({ id, label, description, category, icon, action, shortcut, keywords })
+    const results: CenterAction[] = [
+      item(
+        'new-tab',
+        'Open a new tab',
+        'Start from the Ghost Nexus workspace',
+        'Quick actions',
+        '+',
+        () => browser.createNewTab(),
+        'Ctrl T',
+        ['create page']
+      ),
+      item(
+        'reopen',
+        'Reopen last closed tab',
+        state.recentlyClosed[0]?.title || 'No recently closed tabs',
+        'Quick actions',
+        '↶',
+        () => {
+          if (state.recentlyClosed[0]) browser.restoreClosedTab(state.recentlyClosed[0])
+        },
+        'Ctrl Shift T',
+        ['undo restore history']
+      ),
+      item(
+        'dark-room',
+        'Open Dark Room',
+        `${rooms.length} saved ${rooms.length === 1 ? 'room' : 'rooms'} · encrypted chat`,
+        'Quick actions',
+        '◇',
+        () => {
+          if (!state.darkRoomOpen) dispatch({ type: 'TOGGLE_DARK_ROOM' })
+        },
+        undefined,
+        ['chat tor private messages']
+      ),
+      item(
+        'split',
+        state.splitViewMode === 'none' ? 'Open vertical split view' : 'Close split view',
+        'Browse two tabs side by side',
+        'Window & layout',
+        '◫',
+        () => browser.setSplitView(state.splitViewMode === 'none' ? 'vertical' : 'none'),
+        'Ctrl Shift S',
+        ['side by side multitask']
+      ),
+      item(
+        'split-horizontal',
+        'Open horizontal split view',
+        'Stack two open tabs',
+        'Window & layout',
+        '⬒',
+        () => browser.setSplitView('horizontal'),
+        undefined,
+        ['top bottom multitask']
+      ),
+      item(
+        'theme',
+        `Switch to ${state.uiSettings.theme === 'light' ? 'dark' : 'light'} theme`,
+        'Change the browser appearance',
+        'Window & layout',
+        '◐',
+        () =>
+          dispatch({
+            type: 'SET_UI_SETTINGS',
+            payload: { theme: state.uiSettings.theme === 'light' ? 'dark' : 'light' }
+          }),
+        undefined,
+        ['appearance mode']
+      ),
+      item(
+        'find-page',
+        'Find in current page',
+        'Search visible page content',
+        'Quick actions',
+        '⌕',
+        () => dispatch({ type: 'SET_FIND_OPEN', payload: true }),
+        'Ctrl F',
+        ['search text match']
+      ),
+      item(
+        'save-page',
+        'Save page as…',
+        'Download a complete offline copy',
+        'Current tab',
+        '⇩',
+        browser.savePage,
+        'Ctrl S',
+        ['download offline html']
+      ),
+      item(
+        'print-page',
+        'Print current page',
+        'Open the system print dialog',
+        'Current tab',
+        '▣',
+        browser.printPage,
+        'Ctrl P',
+        ['printer pdf']
+      )
     ]
-
-    // Tab-specific actions
-    if (activeTab) {
-      base.push({
-        id: 'pin-tab',
-        label: activeTab.isPinned ? 'Unpin Current Tab' : 'Pin Current Tab',
-        category: 'Tab',
-        icon: '📌',
-        action: () => (activeTab.isPinned ? unpinTab(activeTab.id) : pinTab(activeTab.id))
-      })
-      base.push({
-        id: 'mute-tab',
-        label: activeTab.isMuted ? 'Unmute Current Tab' : 'Mute Current Tab',
-        category: 'Tab',
-        icon: activeTab.isMuted ? '🔇' : '🔊',
-        action: () => (activeTab.isMuted ? unmuteTab(activeTab.id) : muteTab(activeTab.id))
-      })
-    }
-
-    // Navigate
-    base.push(
-      {
-        id: 'nav-google',
-        label: 'Google',
-        category: 'Navigate',
-        icon: '🔍',
-        action: () => navigateTo('https://www.google.com')
-      },
-      {
-        id: 'nav-github',
-        label: 'GitHub',
-        category: 'Navigate',
-        icon: '🐙',
-        action: () => navigateTo('https://github.com')
-      },
-      {
-        id: 'nav-youtube',
-        label: 'YouTube',
-        category: 'Navigate',
-        icon: '▶️',
-        action: () => navigateTo('https://www.youtube.com')
-      }
+    ;(['ghoststack', 'privacy', 'blocking', 'dns', 'security'] as const).forEach((tab) =>
+      results.push(
+        item(
+          `settings-${tab}`,
+          `${tab === 'ghoststack' ? 'GhostStack' : tab[0].toUpperCase() + tab.slice(1)} settings`,
+          'Open this settings section',
+          'Settings',
+          '⚙',
+          () => browser.openSettings(tab),
+          undefined,
+          ['preferences configuration']
+        )
+      )
     )
-
-    // Open tabs
-    state.tabs.forEach((tab) => {
-      base.push({
-        id: `switch-${tab.id}`,
-        label: tab.title || 'New Tab',
-        category: 'Open Tabs',
-        icon: '↗',
-        action: () => switchTab(tab.id)
-      })
-    })
-
-    // Recently closed
-    state.recentlyClosed.slice(0, 5).forEach((ct) => {
-      base.push({
-        id: `restore-${ct.id}`,
-        label: ct.title || ct.url,
-        category: 'Recently Closed',
-        icon: '↩',
-        action: () => restoreClosedTab(ct)
-      })
-    })
-
-    return base
-  }, [
-    state.tabs,
-    state.activeTabId,
-    state.splitViewMode,
-    state.recentlyClosed,
-    activeTab,
-    createNewTab,
-    closeTab,
-    switchTab,
-    navigateTo,
-    dispatch,
-    pinTab,
-    unpinTab,
-    muteTab,
-    unmuteTab,
-    restoreClosedTab
-  ])
-
-  const filteredActions = useMemo(() => {
-    if (!query.trim()) return actions
-    const q = query.toLowerCase()
-    return actions.filter(
-      (a) => a.label.toLowerCase().includes(q) || a.category.toLowerCase().includes(q)
+    if (active)
+      results.push(
+        item(
+          'close-tab',
+          'Close current tab',
+          active.title || host(active.url),
+          'Current tab',
+          '×',
+          () => browser.closeTab(active.id),
+          'Ctrl W',
+          ['remove']
+        ),
+        item(
+          'duplicate',
+          'Duplicate current tab',
+          host(active.url),
+          'Current tab',
+          '⧉',
+          () => browser.createNewTab(active.url),
+          undefined,
+          ['copy clone']
+        ),
+        item(
+          'pin',
+          active.isPinned ? 'Unpin current tab' : 'Pin current tab',
+          'Keep important tabs compact',
+          'Current tab',
+          '⌖',
+          () => (active.isPinned ? browser.unpinTab(active.id) : browser.pinTab(active.id)),
+          undefined,
+          ['favorite lock']
+        ),
+        item(
+          'mute',
+          active.isMuted ? 'Unmute current tab' : 'Mute current tab',
+          'Control audio from this page',
+          'Current tab',
+          active.isMuted ? '♩' : '♪',
+          () => (active.isMuted ? browser.unmuteTab(active.id) : browser.muteTab(active.id)),
+          undefined,
+          ['sound audio']
+        )
+      )
+    state.tabs.forEach((tab) =>
+      results.push(
+        item(
+          `tab-${tab.id}`,
+          tab.title || 'New Tab',
+          tab.url.startsWith('ghost:') ? 'Ghost Nexus' : host(tab.url),
+          'Open tabs',
+          tab.favicon || '↗',
+          () => browser.switchTab(tab.id),
+          undefined,
+          [tab.url, 'switch tab']
+        )
+      )
     )
-  }, [actions, query])
+    state.shortcuts.forEach((mark) =>
+      results.push(
+        item(
+          `bookmark-${mark.url}`,
+          mark.name,
+          host(mark.url),
+          'Bookmarks',
+          mark.icon || '★',
+          () => browser.navigateTo(mark.url),
+          undefined,
+          [mark.url, 'saved favorite shortcut']
+        )
+      )
+    )
+    state.recentlyClosed.forEach((tab) =>
+      results.push(
+        item(
+          `history-${tab.id}-${tab.closedAt}`,
+          tab.title || host(tab.url),
+          `${host(tab.url)} · recently closed`,
+          'Recent history',
+          '↶',
+          () => browser.restoreClosedTab(tab),
+          undefined,
+          [tab.url, 'restore reopen']
+        )
+      )
+    )
+    state.history
+      .slice(0, 50)
+      .forEach((entry) =>
+        results.push(
+          item(
+            `visit-${entry.visitedAt}`,
+            entry.title || host(entry.url),
+            `${host(entry.url)} · browsing history`,
+            'History',
+            entry.favicon || '◷',
+            () => browser.navigateTo(entry.url),
+            undefined,
+            [entry.url, 'visited browsing history']
+          )
+        )
+      )
+    rooms.forEach((room) =>
+      results.push(
+        item(
+          `room-${room.code}`,
+          `Dark Room ${room.code}`,
+          `Last active ${new Date(room.lastActiveAt).toLocaleDateString()}`,
+          'Dark Room',
+          '◇',
+          () => {
+            if (!state.darkRoomOpen) dispatch({ type: 'TOGGLE_DARK_ROOM' })
+          },
+          undefined,
+          [room.code, room.handle, 'chat room message']
+        )
+      )
+    )
+    return results
+  }, [active, browser, dispatch, rooms, state])
 
+  const results = useMemo(
+    () =>
+      actions
+        .filter(
+          (entry) =>
+            scope === 'all' ||
+            (scope === 'tabs' && ['Open tabs', 'Recent history'].includes(entry.category)) ||
+            (scope === 'bookmarks' && entry.category === 'Bookmarks') ||
+            (scope === 'actions' &&
+              !['Open tabs', 'Recent history', 'Bookmarks', 'Dark Room'].includes(entry.category))
+        )
+        .map((entry, order) => ({
+          entry,
+          order,
+          score: score(
+            [entry.label, entry.description, entry.category, ...(entry.keywords || [])].join(' '),
+            query
+          )
+        }))
+        .filter((result) => result.score > 0)
+        .sort((a, b) => (query.trim() ? b.score - a.score : a.order - b.order))
+        .slice(0, 32)
+        .map(({ entry }) => entry),
+    [actions, query, scope]
+  )
+
+  useEffect(() => setSelected(0), [query, scope])
   useEffect(() => {
-    setSelectedIndex(0)
-  }, [query])
+    if (selected >= results.length) setSelected(Math.max(0, results.length - 1))
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-command-index="${selected}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [results.length, selected])
 
-  const handleKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      setSelectedIndex((i) => Math.min(i + 1, filteredActions.length - 1))
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      setSelectedIndex((i) => Math.max(i - 1, 0))
-    } else if (e.key === 'Enter') {
-      e.preventDefault()
-      if (filteredActions[selectedIndex]) {
-        filteredActions[selectedIndex].action()
-        dispatch({ type: 'TOGGLE_COMMAND_PALETTE' })
-      } else if (query.trim()) {
-        navigateTo(query.trim())
-        dispatch({ type: 'TOGGLE_COMMAND_PALETTE' })
-      }
-    } else if (e.key === 'Escape') {
-      dispatch({ type: 'TOGGLE_COMMAND_PALETTE' })
-    }
+  const activate = (entry?: CenterAction): void => {
+    if (entry) entry.action()
+    else if (query.trim()) browser.navigateTo(query.trim())
+    close()
   }
-
-  useEffect(() => {
-    const el = listRef.current?.querySelector(`[data-index="${selectedIndex}"]`)
-    el?.scrollIntoView({ block: 'nearest' })
-  }, [selectedIndex])
-
-  // Group by category
-  const grouped = useMemo(() => {
-    const g: Record<string, CommandAction[]> = {}
-    filteredActions.forEach((a) => {
-      if (!g[a.category]) g[a.category] = []
-      g[a.category].push(a)
-    })
-    return g
-  }, [filteredActions])
-
-  let globalIdx = -1
 
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-start justify-center cmd-backdrop"
-      style={{ paddingTop: 72 }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) dispatch({ type: 'TOGGLE_COMMAND_PALETTE' })
-      }}
+      className="cmd-backdrop command-center-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="command-center-title"
+      onMouseDown={(event) => event.target === event.currentTarget && close()}
     >
-      <div
-        className="cmd-panel animate-cmd-enter flex flex-col"
-        style={{ width: 540, maxHeight: 440 }}
-      >
-        {/* Search */}
-        <div
-          className="flex items-center gap-3 px-4"
-          style={{ height: 54, borderBottom: '1px solid var(--color-border-subtle)' }}
-        >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 15 15"
-            fill="none"
-            style={{ flexShrink: 0, color: 'var(--color-text-muted)' }}
-          >
-            <circle cx="6.5" cy="6.5" r="4" stroke="currentColor" strokeWidth="1.3" />
-            <path
-              d="M10 10l3.5 3.5"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-            />
-          </svg>
+      <section className="cmd-panel command-center-panel animate-cmd-enter">
+        <header className="command-center-header">
+          <div className="command-center-mark">⌘</div>
+          <div>
+            <strong id="command-center-title">Command Center</strong>
+            <span>Move through Ghost without breaking focus</span>
+          </div>
+          <kbd className="kbd">ESC</kbd>
+        </header>
+        <div className="command-center-search">
+          <span>⌕</span>
           <input
             ref={inputRef}
-            type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a command or search…"
-            className="flex-1 bg-transparent border-none"
-            style={{
-              fontSize: 13,
-              fontWeight: 400,
-              color: 'var(--color-text-primary)',
-              caretColor: 'var(--color-accent)',
-              outline: 'none'
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search tabs, bookmarks, rooms, settings, or run a command…"
+            aria-label="Search Command Center"
+            aria-controls="command-center-results"
+            aria-activedescendant={results.length ? `command-result-${selected}` : undefined}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                if (results.length) setSelected((value) => (value + 1) % results.length)
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                if (results.length)
+                  setSelected((value) => (value - 1 + results.length) % results.length)
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                activate(results[selected])
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                close()
+              } else if (event.key === 'Tab') {
+                event.preventDefault()
+                const current = scopes.findIndex((entry) => entry.id === scope),
+                  direction = event.shiftKey ? -1 : 1
+                setScope(scopes[(current + direction + scopes.length) % scopes.length].id)
+              }
             }}
           />
-          <span className="kbd flex-shrink-0">ESC</span>
+          <kbd className="kbd command-center-enter">↵ Run</kbd>
         </div>
-
-        {/* Results */}
-        <div ref={listRef} className="overflow-y-auto py-2 px-2" style={{ flex: 1, minHeight: 0 }}>
-          {Object.entries(grouped).map(([cat, items]) => (
-            <div key={cat} className="mb-1.5">
-              <div className="section-label">{cat}</div>
-              {items.map((action) => {
-                globalIdx++
-                const isSel = globalIdx === selectedIndex
-                const idx = globalIdx
-                return (
-                  <button
-                    key={action.id}
-                    data-index={idx}
-                    className={`cmd-item ${isSel ? 'selected' : ''}`}
-                    onClick={() => {
-                      action.action()
-                      dispatch({ type: 'TOGGLE_COMMAND_PALETTE' })
-                    }}
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                  >
-                    <span
-                      className="flex-shrink-0 flex items-center justify-center"
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 7,
-                        background: 'var(--color-bg-tertiary)',
-                        border: '1px solid var(--color-border-subtle)',
-                        fontSize: 12
-                      }}
-                    >
-                      {action.icon}
-                    </span>
-                    <span
-                      className="flex-1"
-                      style={{
-                        fontSize: 12,
-                        fontWeight: isSel ? 450 : 400,
-                        color: isSel ? 'var(--color-text-primary)' : 'var(--color-text-secondary)'
-                      }}
-                    >
-                      {action.label}
-                    </span>
-                    {action.shortcut && (
-                      <span className="kbd" style={{ fontSize: 9 }}>
-                        {action.shortcut}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+        <nav className="command-center-scopes" aria-label="Command filters">
+          {scopes.map((entry) => (
+            <button
+              key={entry.id}
+              className={scope === entry.id ? 'active' : ''}
+              onClick={() => setScope(entry.id)}
+            >
+              {entry.label}
+            </button>
           ))}
-
-          {filteredActions.length === 0 && (
-            <div className="flex flex-col items-center gap-2 py-10">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" style={{ opacity: 0.15 }}>
-                <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
-                <path
-                  d="M15.5 15.5L21 21"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>
-                No results — press Enter to search &ldquo;{query}&rdquo;
-              </span>
-            </div>
+          <span>{results.length} results</span>
+        </nav>
+        <div
+          id="command-center-results"
+          ref={listRef}
+          className="command-center-results"
+          role="listbox"
+        >
+          {results.map((entry, index) => {
+            const image = entry.icon?.startsWith('data:') || entry.icon?.startsWith('http')
+            return (
+              <div key={entry.id}>
+                {(index === 0 || results[index - 1].category !== entry.category) && (
+                  <div className="command-center-category">{entry.category}</div>
+                )}
+                <button
+                  id={`command-result-${index}`}
+                  data-command-index={index}
+                  role="option"
+                  aria-selected={index === selected}
+                  className={`cmd-item command-center-item ${index === selected ? 'selected' : ''}`}
+                  onMouseEnter={() => setSelected(index)}
+                  onClick={() => activate(entry)}
+                >
+                  <span className="command-center-icon">
+                    {image ? <img src={entry.icon} alt="" /> : entry.icon}
+                  </span>
+                  <span className="command-center-copy">
+                    <strong>{entry.label}</strong>
+                    {entry.description && <span>{entry.description}</span>}
+                  </span>
+                  {entry.shortcut && <kbd className="kbd">{entry.shortcut}</kbd>}
+                  <span className="command-center-arrow">↵</span>
+                </button>
+              </div>
+            )
+          })}
+          {!results.length && (
+            <button className="command-center-empty" onClick={() => activate()}>
+              <span>⌕</span>
+              <strong>Search the web for “{query}”</strong>
+              <small>Press Enter to open the result in the current tab</small>
+            </button>
           )}
         </div>
-      </div>
+        <footer className="command-center-footer">
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> Navigate
+          </span>
+          <span>
+            <kbd>Tab</kbd> Filter
+          </span>
+          <span>
+            <kbd>Enter</kbd> Open
+          </span>
+          <span className="command-center-status">
+            <i /> SYSTEM READY
+          </span>
+        </footer>
+      </section>
     </div>
   )
 }

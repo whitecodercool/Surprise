@@ -5,6 +5,31 @@
  */
 import { session, type Session } from 'electron'
 
+/** Domains that must be able to set/read cookies to complete bot-verification. */
+const CHALLENGE_HOSTS = [
+  'challenges.cloudflare.com',
+  'cloudflareinsights.com',
+  'hcaptcha.com',
+  'imgs.hcaptcha.com',
+  'recaptcha.net',
+  'gstatic.com'
+]
+
+function isChallengeHost(hostname: string): boolean {
+  try {
+    const h = hostname.toLowerCase()
+    return CHALLENGE_HOSTS.some((c) => h === c || h.endsWith('.' + c))
+  } catch {
+    return false
+  }
+}
+
+/** Cloudflare challenge cookies (cf_clearance, __cf_bm, cf_chl_*, ...). */
+function isChallengeCookie(cookieHeader: string): boolean {
+  const name = String(cookieHeader).split(';')[0].split('=')[0].trim().toLowerCase()
+  return name.startsWith('cf_') || name.startsWith('__cf') || name === 'cf_clearance'
+}
+
 export class CookieIsolator {
   private allowlist: Set<string> = new Set()
 
@@ -21,6 +46,12 @@ export class CookieIsolator {
   handleBeforeSendHeaders(details: any): { requestHeaders?: any } | null {
     if (!details.requestHeaders['Cookie'] || (details.resourceType as any) === 'mainFrame') {
       return null
+    }
+    // Challenge providers must send their cookies or bot-verification loops forever
+    try {
+      if (isChallengeHost(new URL(details.url).hostname)) return null
+    } catch {
+      /* invalid URL */
     }
     let is3p = false
     if (details.requestHeaders['Referer']) {
@@ -45,13 +76,25 @@ export class CookieIsolator {
     if (!details.responseHeaders || (details.resourceType as any) === 'mainFrame') {
       return null
     }
-    const sc = details.responseHeaders['Set-Cookie'] || details.responseHeaders['set-cookie']
-    if (sc && (details.resourceType as any) !== 'mainFrame') {
-      delete details.responseHeaders['Set-Cookie']
-      delete details.responseHeaders['set-cookie']
-      return { responseHeaders: details.responseHeaders }
+    const headerKey = details.responseHeaders['Set-Cookie'] ? 'Set-Cookie' : 'set-cookie'
+    const sc = details.responseHeaders[headerKey]
+    if (!sc) return null
+
+    // Preserve Cloudflare challenge cookies (cf_clearance, __cf_bm, cf_chl_*).
+    // Cloudflare sets cf_clearance via an XHR (sub-resource) response; stripping
+    // it makes the bot-verification challenge loop endlessly.
+    const cookies = Array.isArray(sc) ? sc : [sc]
+    const kept = cookies.filter((c: string) => isChallengeCookie(c))
+    const dropped = cookies.filter((c: string) => !isChallengeCookie(c))
+
+    if (dropped.length === 0) return null
+
+    if (kept.length > 0) {
+      details.responseHeaders[headerKey] = kept
+    } else {
+      delete details.responseHeaders[headerKey]
     }
-    return null
+    return { responseHeaders: details.responseHeaders }
   }
 
   /** Add domain to cookie allowlist */

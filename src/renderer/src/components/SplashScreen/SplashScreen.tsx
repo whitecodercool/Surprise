@@ -101,11 +101,11 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
 
     // Draw multiple radial gradient blobs for nebula effect
     const blobs = [
-      { x: w * 0.3, y: h * 0.4, r: 220, color: 'rgba(230, 57, 70, 0.04)' },
-      { x: w * 0.7, y: h * 0.3, r: 180, color: 'rgba(100, 50, 120, 0.03)' },
-      { x: w * 0.5, y: h * 0.6, r: 260, color: 'rgba(230, 57, 70, 0.025)' },
-      { x: w * 0.2, y: h * 0.7, r: 150, color: 'rgba(60, 30, 90, 0.03)' },
-      { x: w * 0.8, y: h * 0.65, r: 200, color: 'rgba(230, 57, 70, 0.02)' }
+      { x: w * 0.3, y: h * 0.4, r: 220, color: 'rgba(124, 108, 255, 0.07)' },
+      { x: w * 0.7, y: h * 0.3, r: 180, color: 'rgba(55, 211, 255, 0.045)' },
+      { x: w * 0.5, y: h * 0.6, r: 260, color: 'rgba(124, 108, 255, 0.04)' },
+      { x: w * 0.2, y: h * 0.7, r: 150, color: 'rgba(55, 211, 255, 0.035)' },
+      { x: w * 0.8, y: h * 0.65, r: 200, color: 'rgba(124, 108, 255, 0.03)' }
     ]
 
     blobs.forEach((b) => {
@@ -237,9 +237,10 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
               width: star.size,
               height: star.size,
               background: `radial-gradient(circle, rgba(255,255,255,${star.brightness}) 0%, rgba(255,255,255,${star.brightness * 0.3}) 60%, transparent 100%)`,
-              boxShadow: star.size > 1.6
-                ? `0 0 ${star.size * 3}px rgba(255,255,255,${star.brightness * 0.3})`
-                : 'none',
+              boxShadow:
+                star.size > 1.6
+                  ? `0 0 ${star.size * 3}px rgba(255,255,255,${star.brightness * 0.3})`
+                  : 'none',
               opacity: star.brightness,
               transition: 'box-shadow 0.5s ease'
             }}
@@ -294,8 +295,10 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
       </div>
 
       {/* ── Central Content ── */}
-      <div className="relative flex items-center justify-center" style={{ width: 400, height: 400 }}>
-
+      <div
+        className="relative flex items-center justify-center"
+        style={{ width: 400, height: 400 }}
+      >
         {/* ── Loading HUD ── */}
         <div
           className="absolute flex flex-col items-center justify-center"
@@ -308,14 +311,12 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
         >
           {/* Outer ring with rotating dashes */}
           <svg width="200" height="200" viewBox="0 0 200 200" fill="none" className="absolute">
+            <circle cx="100" cy="100" r="90" stroke="rgba(255,255,255,0.03)" strokeWidth="0.5" />
             <circle
-              cx="100" cy="100" r="90"
-              stroke="rgba(255,255,255,0.03)"
-              strokeWidth="0.5"
-            />
-            <circle
-              cx="100" cy="100" r="90"
-              stroke="rgba(230, 57, 70, 0.1)"
+              cx="100"
+              cy="100"
+              r="90"
+              stroke="rgba(124, 108, 255, 0.2)"
               strokeWidth="1"
               strokeDasharray="3 15"
               style={{
@@ -324,7 +325,9 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
               }}
             />
             <circle
-              cx="100" cy="100" r="72"
+              cx="100"
+              cy="100"
+              r="72"
               stroke="rgba(255,255,255,0.04)"
               strokeWidth="0.5"
               strokeDasharray="6 8"
@@ -343,7 +346,7 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
               fontWeight: 200,
               color: '#ffffff',
               letterSpacing: '0.08em',
-              textShadow: '0 0 30px rgba(255,255,255,0.15), 0 0 60px rgba(230,57,70,0.08)',
+              textShadow: '0 0 30px rgba(255,255,255,0.15), 0 0 60px rgba(124,108,255,0.18)',
               lineHeight: 1
             }}
           >
@@ -353,7 +356,7 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
             style={{
               fontSize: 8,
               fontWeight: 500,
-              color: 'rgba(230, 57, 70, 0.7)',
+              color: 'rgba(104, 217, 255, 0.78)',
               letterSpacing: '0.25em',
               marginTop: 8,
               textTransform: 'uppercase'
@@ -376,7 +379,8 @@ export default function SplashScreen({ onFinished }: { onFinished: () => void })
           style={{
             width: 140,
             height: 1,
-            background: 'linear-gradient(90deg, transparent, rgba(230,57,70,0.2), transparent)'
+            background:
+              'linear-gradient(90deg, transparent, rgba(124,108,255,0.34), rgba(55,211,255,0.24), transparent)'
           }}
         />
         <span
